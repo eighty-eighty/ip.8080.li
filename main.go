@@ -7,7 +7,6 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"encoding/xml"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -853,65 +852,182 @@ func writeXMLField(w io.Writer, tag, value string, indent int) {
 // ponytail: xmlProcInst is not a real procinst, just a helper name
 func xmlProcInst(s string) string { return s }
 
-// ─── Main ───────────────────────────────────────────────────────────────────
+// ponytail: set via -ldflags -X main.version=<ver> at build time
+var version = "dev"
+
+func printUsage() {
+	fmt.Fprint(os.Stderr, `Usage: ip.8080.li [options] [<ip> | serve]
+
+CLI mode — look up an IP:
+  <ip>                      IP address to look up (positional or --ip flag)
+  --ip <addr>               IP address to look up
+  --format <fmt>            Output format: text, json, jsonp, xml (default: text)
+  --callback <name>         JSONP callback name (default: "callback")
+  --db-path <dir>           GeoIP database directory path
+  --update                  Force update of all data before lookup
+
+Server mode — start HTTP server:
+  serve                     Start HTTP server
+  --host <addr>             Bind address (default: 0.0.0.0)
+  --port <port>             Port (default: from PORT env or 3000)
+  --db-path <dir>           GeoIP database directory path
+
+Other:
+  -h, --help                Show this help
+  -v, --version             Show version
+`)
+}
 
 func main() {
-	ip := flag.String("ip", "", "look up the given IP and exit")
-	format := flag.String("format", "text", "output format (text, json, jsonp, xml)")
-	callback := flag.String("callback", "callback", "JSONP callback name")
-	dbPath := flag.String("db-path", "", "path to GeoIP database directory")
-	update := flag.Bool("update", false, "force update of all data and exit")
-	serve := flag.Bool("serve", false, "start HTTP server")
-	host := flag.String("host", "", "bind address (default 0.0.0.0)")
-	port := flag.String("port", "", "port (overrides PORT env)")
-	flag.Parse()
+	args := os.Args[1:]
+
+	if len(args) > 0 {
+		switch args[0] {
+		case "-h", "--help", "help":
+			printUsage()
+			return
+		case "-v", "--version":
+			fmt.Println(version)
+			return
+		case "serve":
+			runServe(args[1:])
+			return
+		}
+	}
+
+	runCLI(args)
+}
+
+func runCLI(args []string) {
+	var lookupIP, format, callback, dbPath string
+
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--ip" && i+1 < len(args):
+			i++
+			lookupIP = args[i]
+		case strings.HasPrefix(a, "--ip="):
+			lookupIP = a[5:]
+		case a == "--format" && i+1 < len(args):
+			i++
+			format = args[i]
+		case strings.HasPrefix(a, "--format="):
+			format = a[9:]
+		case a == "--callback" && i+1 < len(args):
+			i++
+			callback = args[i]
+		case strings.HasPrefix(a, "--callback="):
+			callback = a[11:]
+		case a == "--db-path" && i+1 < len(args):
+			i++
+			dbPath = args[i]
+		case strings.HasPrefix(a, "--db-path="):
+			dbPath = a[10:]
+		case a == "-h" || a == "--help":
+			printUsage()
+			return
+		case a == "-v" || a == "--version":
+			fmt.Println(version)
+			return
+		case !strings.HasPrefix(a, "-") && lookupIP == "":
+			lookupIP = a
+		default:
+			fmt.Fprintf(os.Stderr, "error: unknown flag %s\n", a)
+			printUsage()
+			os.Exit(2)
+		}
+	}
+
+	if lookupIP == "" {
+		fmt.Fprintln(os.Stderr, "error: IP address required")
+		printUsage()
+		os.Exit(2)
+	}
+
+	if format == "" {
+		format = "text"
+	}
+	if callback == "" {
+		callback = "callback"
+	}
 
 	cfg := loadConfig()
-	if *dbPath != "" {
-		cfg.dbPath = *dbPath
-	}
-	if *port != "" {
-		cfg.port = *port
+	if dbPath != "" {
+		cfg.dbPath = dbPath
 	}
 	srv := newServer(cfg)
 
-	if *ip != "" || *update {
-		// One-shot mode: refresh data, optionally look up an IP
-		if err := srv.updateDatabases(); err != nil {
-			srv.logf("DB update: %v", err)
-		}
-		srv.openReaders()
-		if err := srv.fetchIPsum(); err != nil {
-			srv.logf("IPsum update: %v", err)
-		}
-
-		if *ip != "" {
-			resp := srv.lookup(*ip)
-			if resp == nil {
-				resp = &geoResponse{IP: *ip}
-			}
-			switch *format {
-			case "json":
-				json.NewEncoder(os.Stdout).Encode(resp)
-			case "jsonp":
-				b, _ := json.Marshal(resp)
-				fmt.Fprintf(os.Stdout, "%s(", *callback)
-				os.Stdout.Write(b)
-				os.Stdout.Write([]byte(");\n"))
-			case "xml":
-				serializeXML(os.Stdout, *resp)
-			default:
-				serializeText(os.Stdout, *resp)
-			}
-		}
-		return
+	if err := srv.updateDatabases(); err != nil {
+		srv.logf("DB update: %v", err)
+	}
+	srv.openReaders()
+	if err := srv.fetchIPsum(); err != nil {
+		srv.logf("IPsum update: %v", err)
 	}
 
-	if !*serve {
-		fmt.Fprintln(os.Stderr, "use --ip <address> to look up an IP, or --serve to start the server")
-		flag.Usage()
-		os.Exit(2)
+	resp := srv.lookup(lookupIP)
+	if resp == nil {
+		resp = &geoResponse{IP: lookupIP}
 	}
+
+	switch format {
+	case "json":
+		json.NewEncoder(os.Stdout).Encode(resp)
+	case "jsonp":
+		b, _ := json.Marshal(resp)
+		fmt.Fprintf(os.Stdout, "%s(", callback)
+		os.Stdout.Write(b)
+		os.Stdout.Write([]byte(");\n"))
+	case "xml":
+		serializeXML(os.Stdout, *resp)
+	default:
+		serializeText(os.Stdout, *resp)
+	}
+}
+
+func runServe(args []string) {
+	var host, port, dbPath string
+
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--host" && i+1 < len(args):
+			i++
+			host = args[i]
+		case strings.HasPrefix(a, "--host="):
+			host = a[7:]
+		case a == "--port" && i+1 < len(args):
+			i++
+			port = args[i]
+		case strings.HasPrefix(a, "--port="):
+			port = a[7:]
+		case a == "--db-path" && i+1 < len(args):
+			i++
+			dbPath = args[i]
+		case strings.HasPrefix(a, "--db-path="):
+			dbPath = a[10:]
+		case a == "-h" || a == "--help":
+			printUsage()
+			return
+		case a == "-v" || a == "--version":
+			fmt.Println(version)
+			return
+		default:
+			fmt.Fprintf(os.Stderr, "serve: unknown flag %s\n", a)
+			printUsage()
+			os.Exit(2)
+		}
+	}
+
+	cfg := loadConfig()
+	if dbPath != "" {
+		cfg.dbPath = dbPath
+	}
+	if port != "" {
+		cfg.port = port
+	}
+	srv := newServer(cfg)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -922,13 +1038,15 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", gzipMiddleware(srv.handleRequest))
 
-	httpServer := &http.Server{
-		Addr:    *host + ":" + cfg.port,
-		Handler: mux,
+	addr := host + ":" + cfg.port
+	if host == "" {
+		host = "0.0.0.0"
 	}
 
+	httpServer := &http.Server{Addr: addr, Handler: mux}
+
 	go func() {
-		log.Printf("🚀 Server running at http://0.0.0.0:%s", cfg.port)
+		log.Printf("🚀 Server running at http://%s:%s", host, cfg.port)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server: %v", err)
 		}
@@ -936,7 +1054,7 @@ func main() {
 
 	<-ctx.Done()
 	log.Print("shutting down...")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	httpServer.Shutdown(shutdownCtx)
+	httpServer.Shutdown(ctx)
 }
