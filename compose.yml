@@ -11,7 +11,7 @@ services:
     env_file:
       - .env
     volumes:
-      - ./.data/db:/app/.data/db
+      - ./.data/db:/root/.config/ip.8080.li
 
 networks:
   default:

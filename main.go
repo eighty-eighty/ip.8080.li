@@ -42,10 +42,18 @@ type config struct {
 	debug           bool
 }
 
+func defaultDBPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".data/db"
+	}
+	return filepath.Join(home, ".config", "ip.8080.li")
+}
+
 func loadConfig() *config {
 	cfg := &config{
 		port:       getEnv("PORT", "3000"),
-		dbPath:     getEnv("GEOIPUPDATE_DB_PATH", ".data/db"),
+		dbPath:     getEnv("GEOIPUPDATE_DB_PATH", defaultDBPath()),
 		accountID:  os.Getenv("GEOIPUPDATE_ACCOUNT_ID"),
 		licenseKey: os.Getenv("GEOIPUPDATE_LICENSE_KEY"),
 		poweredBy:  getEnv("POWERED_BY", ""),
