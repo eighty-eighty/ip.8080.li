@@ -227,6 +227,7 @@ var sharedCache = newGeoCache()
 var ipsumClient = &http.Client{Timeout: 30 * time.Second}
 
 const ipsumURL = "https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt"
+const ipsumFile = "ipsum.txt"
 
 type ipsumList struct {
 	mu    sync.RWMutex
@@ -283,13 +284,85 @@ func (s *server) fetchIPsum() error {
 	return nil
 }
 
-func (s *server) runIPsumFetcher(ctx context.Context) {
-	// Initial fetch
-	if err := s.fetchIPsum(); err != nil {
-		s.logf("IPsum: initial fetch failed: %v", err)
-	} else {
-		s.logf("IPsum: loaded %d entries", len(ipsumData.items))
+func (s *server) loadIPsum() error {
+	path := filepath.Join(s.cfg.dbPath, ipsumFile)
+	f, err := os.Open(path)
+	if err != nil {
+		return err
 	}
+	defer f.Close()
+
+	m := make(map[netip.Addr]int)
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := sc.Text()
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 2)
+		if len(parts) < 2 {
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(parts[0]))
+		if err != nil {
+			continue
+		}
+		n, _ := strconv.Atoi(strings.TrimSpace(parts[1]))
+		if n > 0 {
+			m[addr] = n
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+
+	ipsumData.mu.Lock()
+	ipsumData.items = m
+	ipsumData.mu.Unlock()
+	return nil
+}
+
+func (s *server) saveIPsum() error {
+	path := filepath.Join(s.cfg.dbPath, ipsumFile)
+	_ = os.MkdirAll(s.cfg.dbPath, 0755)
+
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	ipsumData.mu.RLock()
+	defer ipsumData.mu.RUnlock()
+
+	fmt.Fprintf(f, "# entries: %d\n", len(ipsumData.items))
+	for addr, score := range ipsumData.items {
+		fmt.Fprintf(f, "%s\t%d\n", addr, score)
+	}
+	return nil
+}
+
+func (s *server) refreshIPsum() {
+	if err := s.fetchIPsum(); err != nil {
+		s.logf("IPsum: fetch failed: %v", err)
+		return
+	}
+	if err := s.saveIPsum(); err != nil {
+		s.logf("IPsum: save failed: %v", err)
+	}
+	s.logf("IPsum: refreshed %d entries", len(ipsumData.items))
+}
+
+func (s *server) runIPsumFetcher(ctx context.Context) {
+	// Load cached data first (survives restarts, works offline)
+	if err := s.loadIPsum(); err != nil {
+		s.logf("IPsum: no cache (%v)", err)
+	} else {
+		s.logf("IPsum: loaded %d entries from cache", len(ipsumData.items))
+	}
+
+	// Then try to get fresh data
+	s.refreshIPsum()
 
 	ticker := time.NewTicker(s.cfg.updateInterval)
 	defer ticker.Stop()
@@ -299,11 +372,7 @@ func (s *server) runIPsumFetcher(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.fetchIPsum(); err != nil {
-				s.logf("IPsum: fetch failed: %v", err)
-			} else {
-				s.logf("IPsum: refreshed %d entries", len(ipsumData.items))
-			}
+			s.refreshIPsum()
 		}
 	}
 }
@@ -974,9 +1043,12 @@ func runCLI(args []string) {
 		srv.logf("DB update: %v", err)
 	}
 	srv.openReaders()
-	if err := srv.fetchIPsum(); err != nil {
-		srv.logf("IPsum update: %v", err)
+	if err := srv.loadIPsum(); err != nil {
+		srv.logf("IPsum: no cache (%v)", err)
+	} else {
+		srv.logf("IPsum: loaded %d entries from cache", len(ipsumData.items))
 	}
+	srv.refreshIPsum()
 
 	resp := srv.lookup(lookupIP)
 	if resp == nil {
