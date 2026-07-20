@@ -7,6 +7,7 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"encoding/xml"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -45,7 +46,7 @@ type config struct {
 func loadConfig() *config {
 	cfg := &config{
 		port:       getEnv("PORT", "3000"),
-		dbPath:     getEnv("GEOIPUPDATE_DB_PATH", "/app/.data/db"),
+		dbPath:     getEnv("GEOIPUPDATE_DB_PATH", ".data/db"),
 		accountID:  os.Getenv("GEOIPUPDATE_ACCOUNT_ID"),
 		licenseKey: os.Getenv("GEOIPUPDATE_LICENSE_KEY"),
 		poweredBy:  getEnv("POWERED_BY", ""),
@@ -281,7 +282,7 @@ func (s *server) runIPsumFetcher(ctx context.Context) {
 		s.logf("ipsum: initial fetch failed: %v", err)
 	}
 
-	ticker := time.NewTicker(1 * time.Hour)
+	ticker := time.NewTicker(s.cfg.updateInterval)
 	defer ticker.Stop()
 
 	for {
@@ -855,23 +856,74 @@ func xmlProcInst(s string) string { return s }
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 func main() {
+	ip := flag.String("ip", "", "look up the given IP and exit")
+	format := flag.String("format", "text", "output format (text, json, jsonp, xml)")
+	callback := flag.String("callback", "callback", "JSONP callback name")
+	dbPath := flag.String("db-path", "", "path to GeoIP database directory")
+	update := flag.Bool("update", false, "force update of all data and exit")
+	serve := flag.Bool("serve", false, "start HTTP server")
+	host := flag.String("host", "", "bind address (default 0.0.0.0)")
+	port := flag.String("port", "", "port (overrides PORT env)")
+	flag.Parse()
+
 	cfg := loadConfig()
+	if *dbPath != "" {
+		cfg.dbPath = *dbPath
+	}
+	if *port != "" {
+		cfg.port = *port
+	}
 	srv := newServer(cfg)
+
+	if *ip != "" || *update {
+		// One-shot mode: refresh data, optionally look up an IP
+		if err := srv.updateDatabases(); err != nil {
+			srv.logf("DB update: %v", err)
+		}
+		srv.openReaders()
+		if err := srv.fetchIPsum(); err != nil {
+			srv.logf("IPsum update: %v", err)
+		}
+
+		if *ip != "" {
+			resp := srv.lookup(*ip)
+			if resp == nil {
+				resp = &geoResponse{IP: *ip}
+			}
+			switch *format {
+			case "json":
+				json.NewEncoder(os.Stdout).Encode(resp)
+			case "jsonp":
+				b, _ := json.Marshal(resp)
+				fmt.Fprintf(os.Stdout, "%s(", *callback)
+				os.Stdout.Write(b)
+				os.Stdout.Write([]byte(");\n"))
+			case "xml":
+				serializeXML(os.Stdout, *resp)
+			default:
+				serializeText(os.Stdout, *resp)
+			}
+		}
+		return
+	}
+
+	if !*serve {
+		fmt.Fprintln(os.Stderr, "use --ip <address> to look up an IP, or --serve to start the server")
+		flag.Usage()
+		os.Exit(2)
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	// Start background updater
 	go srv.runUpdater(ctx)
-
-	// Start IPsum threat feed fetcher
 	go srv.runIPsumFetcher(ctx)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", gzipMiddleware(srv.handleRequest))
 
 	httpServer := &http.Server{
-		Addr:    ":" + cfg.port,
+		Addr:    *host + ":" + cfg.port,
 		Handler: mux,
 	}
 
