@@ -286,7 +286,9 @@ func (s *server) fetchIPsum() error {
 func (s *server) runIPsumFetcher(ctx context.Context) {
 	// Initial fetch
 	if err := s.fetchIPsum(); err != nil {
-		s.logf("ipsum: initial fetch failed: %v", err)
+		s.logf("IPsum: initial fetch failed: %v", err)
+	} else {
+		s.logf("IPsum: loaded %d entries", len(ipsumData.items))
 	}
 
 	ticker := time.NewTicker(s.cfg.updateInterval)
@@ -298,7 +300,9 @@ func (s *server) runIPsumFetcher(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := s.fetchIPsum(); err != nil {
-				s.logf("ipsum: fetch failed: %v", err)
+				s.logf("IPsum: fetch failed: %v", err)
+			} else {
+				s.logf("IPsum: refreshed %d entries", len(ipsumData.items))
 			}
 		}
 	}
