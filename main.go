@@ -945,7 +945,6 @@ CLI mode — look up an IP:
   --format <fmt>            Output format: text, json, jsonp, xml (default: text)
   --callback <name>         JSONP callback name (default: "callback")
   --db-path <dir>           GeoIP database directory path
-  --update                  Force update of all data before lookup
 
 Server mode — start HTTP server:
   serve                     Start HTTP server
@@ -1005,6 +1004,8 @@ func runCLI(args []string) {
 			dbPath = args[i]
 		case strings.HasPrefix(a, "--db-path="):
 			dbPath = a[10:]
+		case a == "--update":
+			// no-op: data always fetched in CLI mode
 		case a == "-h" || a == "--help":
 			printUsage()
 			return
