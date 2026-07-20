@@ -1,0 +1,11 @@
+.git
+.gitignore
+*.md
+LICENSE
+.env
+.env.example
+compose.yml
+.data
+dist
+Makefile
+main_test.go
