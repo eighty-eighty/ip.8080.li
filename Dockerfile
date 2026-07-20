@@ -10,4 +10,4 @@ RUN apk add --no-cache ca-certificates
 WORKDIR /app
 COPY --from=builder /build/ip.8080.li .
 EXPOSE 3000
-CMD ["./ip.8080.li"]
+CMD ["./ip.8080.li", "serve"]
