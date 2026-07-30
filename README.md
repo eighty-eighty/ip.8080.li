@@ -124,15 +124,12 @@ ip.8080.li serve --host 0.0.0.0 --port 3000
 make build
 ./ip.8080.li -v
 
-# build for all platforms
-make build-all
-# -> dist/ip.8080.li-linux-amd64
-# -> dist/ip.8080.li-darwin-arm64
-# -> dist/ip.8080.li-windows-amd64.exe
-# ...
+# or directly with cargo
+cargo build --release --bin ip_8080_li
+cp target/release/ip_8080_li ip.8080.li
 
-# or directly with go
-go build -o ip.8080.li .
+# run directly with cargo
+cargo run -- 8.8.8.8
 ```
 
 The version is embedded at build time from `git describe`. Run `ip.8080.li -v` to see it.
@@ -147,10 +144,10 @@ cd ip.8080.li
 cp .env.example .env
 
 # run as server
-go run . serve
+cargo run -- serve
 
 # or CLI lookup in one shot
-go run . 8.8.8.8
+cargo run -- 8.8.8.8
 ```
 
 ---
@@ -183,7 +180,7 @@ git push origin v1.0.0
 ```
 
 This automatically:
-1. Builds binaries for all platforms (linux, darwin, windows × amd64, arm64, arm)
+1. Builds binaries for all platforms (linux, darwin, windows × amd64, arm64)
 2. Uploads them to the GitHub Release
 3. Builds and pushes a multiarch Docker image to `ghcr.io/<org>/ip.8080.li`
 

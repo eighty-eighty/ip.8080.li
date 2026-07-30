@@ -1,40 +1,26 @@
-# dependencies (bun install)
-node_modules
+# Rust build artifacts
+target
+target-*/
 
-# output
-out
-dist
-*.tgz
-
-# code coverage
-coverage
-*.lcov
-
-# logs
-logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
-
-# dotenv environment variable files
-.env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
-
-# caches
-.eslintcache
-.cache
-*.tsbuildinfo
-
-# IntelliJ based IDEs
-.idea
-
-# Finder (MacOS) folder config
-.DS_Store
-
-# Go binary
+# Binary
 ip.8080.li
+
+# Output
+dist
 
 # Data
 .data
+
+# dotenv environment variable files
+.env
+.env.local
+
+# Logs
+logs
+*.log
+
+# Editor
+.idea
+.DS_Store
+*.swp
+*.swo

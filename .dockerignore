@@ -8,4 +8,5 @@ compose.yml
 .data
 dist
 Makefile
-main_test.go
+target
+target-*/

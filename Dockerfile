@@ -1,13 +1,15 @@
-FROM golang:alpine AS builder
+FROM rust:alpine AS builder
+RUN apk add --no-cache musl-dev openssl-dev
 WORKDIR /build
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 go build -o ip.8080.li .
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && echo "fn main() {}" > src/main.rs
+RUN cargo build --release 2>/dev/null || true
+COPY src/ src/
+RUN cargo build --release --bin ip_8080_li && cp target/release/ip_8080_li /ip.8080.li
 
 FROM alpine:latest
 RUN apk add --no-cache ca-certificates
 WORKDIR /app
-COPY --from=builder /build/ip.8080.li .
+COPY --from=builder /ip.8080.li .
 EXPOSE 3000
 CMD ["./ip.8080.li", "serve"]

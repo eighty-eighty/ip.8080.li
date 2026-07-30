@@ -1,0 +1,23 @@
+[package]
+name = "ip-8080-li"
+version = "0.1.0"
+edition = "2021"
+description = "IP geolocation CLI and HTTP server"
+
+# Binary output name is set by Makefile (ip.8080.li)
+# Cargo requires valid Rust identifiers for target names
+[[bin]]
+name = "ip_8080_li"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full", "signal"] }
+tower-http = { version = "0.6", features = ["cors"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored", "blocking", "json"] }
+maxminddb = "0.24"
+flate2 = "1"
+tar = "0.4"
+md5 = "0.7"
