@@ -1,34 +1,26 @@
 BINARY := ip.8080.li
-# flat list, no dynamic target generation
-PLATFORMS := x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+PLATFORMS := x86_64-unknown-linux-gnu i686-unknown-linux-gnu aarch64-unknown-linux-gnu arm-unknown-linux-gnueabihf armv7-unknown-linux-gnueabihf riscv64gc-unknown-linux-gnu x86_64-pc-windows-gnu i686-pc-windows-gnu x86_64-apple-darwin aarch64-apple-darwin
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-RUSTFLAGS :=
-CARGO_TARGET_DIR := target
 
 .PHONY: build build-all clean
 
 build:
-	RUSTFLAGS="$(RUSTFLAGS)" cargo build --release
+	IP8080LI_VERSION="$(VERSION)" cargo build --release --bin ip_8080_li
 	cp target/release/ip_8080_li $(BINARY)
-	strip $(BINARY) 2>/dev/null; true
+	-strip $(BINARY) 2>/dev/null
 
 build-all:
+	@echo "Building for: $(PLATFORMS)"
 	@mkdir -p dist
-	@set -e; \
-	for target in $(PLATFORMS); do \
-		ext=; \
-		case $$target in *windows*) ext=.exe;; esac; \
+	@for target in $(PLATFORMS); do \
+		ext=; case $$target in *windows*) ext=.exe;; esac; \
 		echo "  $$target"; \
-		CARGO_TARGET_DIR="target-$$target" \
-		IP8080LI_VERSION="$(VERSION)" \
-		RUSTFLAGS="-C target-feature=+crt-static" \
-		cargo build --release --target=$$target 2>/dev/null || \
-		cargo build --release --target=$$target 2>&1 | tail -5; \
-		if [ -f "target-$$target/$$target/release/ip_8080_li$$ext" ]; then \
-			cp "target-$$target/$$target/release/ip_8080_li$$ext" "dist/$(BINARY)-$$target$$ext"; \
+		IP8080LI_VERSION="$(VERSION)" cargo build --release --target=$$target --bin ip_8080_li 2>&1 | tail -3; \
+		if [ -f "target/$$target/release/ip_8080_li$$ext" ]; then \
+			cp "target/$$target/release/ip_8080_li$$ext" "dist/$(BINARY)-$$target$$ext"; \
 		fi; \
 	done
 	@ls -lh dist/
 
 clean:
-	rm -rf dist $(BINARY) target*/
+	rm -rf dist $(BINARY) target/release target/debug

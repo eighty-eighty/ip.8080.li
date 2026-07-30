@@ -1,9 +1,9 @@
 FROM rust:alpine AS builder
-RUN apk add --no-cache musl-dev openssl-dev
+RUN apk add --no-cache musl-dev
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src && echo "fn main() {}" > src/main.rs
-RUN cargo build --release 2>/dev/null || true
+RUN mkdir -p src && echo "fn main() {}" > src/main.rs
+RUN cargo build --release 2>/dev/null; true
 COPY src/ src/
 RUN cargo build --release --bin ip_8080_li && cp target/release/ip_8080_li /ip.8080.li
 

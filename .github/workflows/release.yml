@@ -11,52 +11,139 @@ permissions:
   packages: write
 
 jobs:
-  release:
+  # ── Linux + Windows (x86) — all cross-compiled from Ubuntu ──────────
+  binaries:
+    name: ${{ matrix.target }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         target:
           - x86_64-unknown-linux-gnu
+          - i686-unknown-linux-gnu
           - aarch64-unknown-linux-gnu
-          - x86_64-apple-darwin
-          - aarch64-apple-darwin
-          - x86_64-pc-windows-msvc
-          - aarch64-pc-windows-msvc
+          - arm-unknown-linux-gnueabihf
+          - armv7-unknown-linux-gnueabihf
+          - riscv64gc-unknown-linux-gnu
+          - x86_64-pc-windows-gnu
+          - i686-pc-windows-gnu
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Install Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: ${{ matrix.target }}
 
-      - name: Install cross-compilation targets
+      - name: Install cross-compilation deps
         run: |
+          sudo apt-get update
           case ${{ matrix.target }} in
-            aarch64-unknown-linux-gnu) sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu && rustup target add aarch64-unknown-linux-gnu;;
-            aarch64-apple-darwin) rustup target add aarch64-apple-darwin;;
-            x86_64-apple-darwin) rustup target add x86_64-apple-darwin;;
-            x86_64-pc-windows-msvc) rustup target add x86_64-pc-windows-msvc;;
-            aarch64-pc-windows-msvc) rustup target add aarch64-pc-windows-msvc;;
+            aarch64-unknown-linux-gnu)
+              sudo apt-get install -y gcc-aarch64-linux-gnu
+              echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+              ;;
+            arm-unknown-linux-gnueabihf|armv7-unknown-linux-gnueabihf)
+              sudo apt-get install -y gcc-arm-linux-gnueabihf
+              echo "CARGO_TARGET_ARM_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc" >> "$GITHUB_ENV"
+              echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc" >> "$GITHUB_ENV"
+              ;;
+            i686-unknown-linux-gnu)
+              sudo apt-get install -y gcc-i686-linux-gnu
+              echo "CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=i686-linux-gnu-gcc" >> "$GITHUB_ENV"
+              ;;
+            riscv64gc-unknown-linux-gnu)
+              sudo apt-get install -y gcc-riscv64-linux-gnu
+              echo "CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER=riscv64-linux-gnu-gcc" >> "$GITHUB_ENV"
+              ;;
+            *-windows-gnu)
+              sudo apt-get install -y mingw-w64
+              echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc" >> "$GITHUB_ENV"
+              echo "CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc" >> "$GITHUB_ENV"
+              ;;
           esac
 
-      - name: Build binary
-        run: |
-          VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
-          ext=""; case ${{ matrix.target }} in *windows*) ext=".exe";; esac
-          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-          cargo build --release --target ${{ matrix.target }}
-          cp target/${{ matrix.target }}/release/ip_8080_li$ext dist/ip.8080.li-${{ matrix.target }}$ext
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }}
 
-      - name: Upload release assets
+      - name: Package
+        run: |
+          mkdir -p dist
+          ext=""; case ${{ matrix.target }} in *windows*) ext=".exe";; esac
+          cp "target/${{ matrix.target }}/release/ip_8080_li$ext" "dist/ip.8080.li-${{ matrix.target }}$ext"
+
+      - name: Upload to release
         uses: softprops/action-gh-release@v3
         with:
           files: dist/*
-          generate_release_notes: true
+          generate_release_notes: ${{ matrix.target == 'x86_64-unknown-linux-gnu' }}
 
+  # ── Windows ARM64 — needs Windows runner (no mingw cross-compiler for aarch64 on Linux) ─
+  windows-arm:
+    name: aarch64-pc-windows-msvc
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: aarch64-pc-windows-msvc
+
+      - name: Build
+        run: cargo build --release --target aarch64-pc-windows-msvc
+
+      - name: Package
+        run: |
+          mkdir dist -Force
+          cp "target/aarch64-pc-windows-msvc/release/ip_8080_li.exe" "dist/ip.8080.li-aarch64-pc-windows-msvc.exe"
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+
+  # ── macOS — needs macOS runner (osxcross from Linux is fragile) ─────
+  macos:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            runner: macos-13
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/ip_8080_li" "dist/ip.8080.li-${{ matrix.target }}"
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+
+  # ── Multiarch Docker image ──────────────────────────────────────────
   docker:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    needs: [binaries]
     steps:
       - uses: actions/checkout@v7
 
@@ -87,7 +174,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
